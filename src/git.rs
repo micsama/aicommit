@@ -98,7 +98,7 @@ pub fn collect_target_files(base: DiffBase) -> Result<Vec<String>> {
     let stdout = git_output(&args)?;
     let target_files: Vec<String> = stdout
         .lines()
-        .filter(|line| matches_supported_extension(line))
+        .filter(|line| !line.trim().is_empty())
         .map(|line| line.to_string())
         .collect();
     Ok(target_files)
