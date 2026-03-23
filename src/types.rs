@@ -23,13 +23,10 @@ pub struct ChatResponseChunk {
 #[derive(Deserialize)]
 pub struct ChoiceChunk {
     pub delta: Delta,
-    #[serde(default)]
-    pub finish_reason: Option<String>,
 }
 
 #[derive(Deserialize, Default)]
 pub struct Delta {
-    pub role: Option<String>,
     pub content: Option<String>,
 }
 
