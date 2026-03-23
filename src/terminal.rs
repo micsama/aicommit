@@ -1,20 +1,24 @@
 use anyhow::Result;
-use dialoguer::{Confirm, Select, theme::ColorfulTheme};
+use dialoguer::{Select, theme::ColorfulTheme};
 use crate::types::CommitMode;
 
 pub fn confirm(prompt: &str, double: bool) -> Result<bool> {
-    let suffix = if double { " (需要二次确认)" } else { "" };
-    let res = Confirm::with_theme(&ColorfulTheme::default())
-        .with_prompt(format!("{}{}", prompt, suffix))
-        .default(true)
+    let items = vec!["✅ 确定", "🛑 取消"];
+    let selection = Select::with_theme(&ColorfulTheme::default())
+        .with_prompt(prompt)
+        .items(&items)
+        .default(0)
         .interact()?;
     
-    if res && double {
-        return Ok(Confirm::with_theme(&ColorfulTheme::default())
-            .with_prompt("⚠️ 确定吗？请再确认一次")
-            .interact()?);
+    if selection == 0 && double {
+        let second_selection = Select::with_theme(&ColorfulTheme::default())
+            .with_prompt("⚠️  请再次确认（防止误操作）")
+            .items(&["🚀 确认发送", "🔙 返回"])
+            .default(0)
+            .interact()?;
+        return Ok(second_selection == 0);
     }
-    Ok(res)
+    Ok(selection == 0)
 }
 
 pub fn select_mode(amend: bool) -> Result<Option<CommitMode>> {
