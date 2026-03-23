@@ -16,16 +16,20 @@ pub struct Message {
 
 #[derive(Deserialize)]
 pub struct ChatResponseChunk {
+    #[serde(default)]
     pub choices: Vec<ChoiceChunk>,
 }
 
 #[derive(Deserialize)]
 pub struct ChoiceChunk {
     pub delta: Delta,
+    #[serde(default)]
+    pub finish_reason: Option<String>,
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, Default)]
 pub struct Delta {
+    pub role: Option<String>,
     pub content: Option<String>,
 }
 

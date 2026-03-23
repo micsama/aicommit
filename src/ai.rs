@@ -63,34 +63,52 @@ type 选择规则（按优先级）：
         stream: true,
     };
 
-    let mut response = client
+    let response = client
         .post(base_url)
         .header("Authorization", format!("Bearer {}", api_key))
         .json(&payload)
         .send()
-        .await?
-        .bytes_stream();
+        .await?;
 
+    if !response.status().is_success() {
+        let status = response.status();
+        let err_body = response.text().await?;
+        return Err(anyhow!("API 响应错误 ({}): {}", status, err_body));
+    }
+
+    let mut stream = response.bytes_stream();
     let mut full_content = String::new();
+    let mut buffer = String::new();
+
     println!("\n🤖 AI 正在思考并生成提交信息...\n{}\n", "=".repeat(30));
 
-    while let Some(chunk) = response.next().await {
-        let chunk = chunk?;
+    while let Some(chunk_res) = stream.next().await {
+        let chunk = chunk_res?;
         let text = String::from_utf8_lossy(&chunk);
+        buffer.push_str(&text);
 
-        // 处理 SSE 格式 (data: {...})
-        for line in text.lines() {
+        while let Some(line_end) = buffer.find('\n') {
+            let line = buffer[..line_end].trim().to_string();
+            buffer.drain(..=line_end);
+
             if line.starts_with("data: ") {
                 let json_str = &line[6..];
                 if json_str.trim() == "[DONE]" {
                     break;
                 }
 
-                if let Ok(resp) = serde_json::from_str::<ChatResponseChunk>(json_str) {
-                    if let Some(content) = &resp.choices[0].delta.content {
-                        print!("{}", content);
-                        io::stdout().flush()?;
-                        full_content.push_str(content);
+                match serde_json::from_str::<ChatResponseChunk>(json_str) {
+                    Ok(resp) => {
+                        if let Some(choice) = resp.choices.get(0) {
+                            if let Some(content) = &choice.delta.content {
+                                print!("{}", content);
+                                io::stdout().flush()?;
+                                full_content.push_str(content);
+                            }
+                        }
+                    }
+                    Err(_) => {
+                        // 忽略解析失败的块（例如 [DONE] 之后可能有的杂质）
                     }
                 }
             }
