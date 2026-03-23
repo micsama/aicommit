@@ -18,9 +18,9 @@ use crate::terminal::{confirm, select_mode};
 use crate::types::CommitMode;
 
 static LOOKING_GLASS: Emoji<'_, '_> = Emoji("🔍 ", "");
-static CHECK: Emoji<'_, '_> = Emoji("✅ ", "");
 static SPARKLES: Emoji<'_, '_> = Emoji("✨ ", "");
 static FOLDER: Emoji<'_, '_> = Emoji("📁 ", "");
+static ROBOT: Emoji<'_, '_> = Emoji("🤖 ", "");
 
 fn get_env(key: &str) -> Result<String> {
     env::var(key).map_err(|_| anyhow!("缺少环境变量 '{}'", key))
@@ -37,13 +37,21 @@ async fn main() -> Result<()> {
     let (url, model, key) = (get_env("TOOL_BASE_URL")?, get_env("TOOL_MODEL_NAME")?, get_env("TOOL_API_KEY")?);
 
     println!("{} {}", LOOKING_GLASS, style("扫描代码变更...").cyan());
-    let mode = loop {
-        let diff_info = get_diff_payload(CommitMode::Commit)?;
-        if let Some(info) = diff_info {
+    
+    // 1. 扫描与选择模式
+    let (mode, initial_diff) = loop {
+        if let Some(info) = get_diff_payload(CommitMode::Commit)? {
             println!("\n📊 {}", style("变更统计:").bold());
             println!("{}", info.stat);
-            if let Some(m) = select_mode(git_has_head()?)? { break m; }
-            return Ok(());
+            match select_mode(git_has_head()?)? {
+                Some(CommitMode::Commit) => break (CommitMode::Commit, info),
+                Some(CommitMode::Amend) => {
+                    // 如果是 Amend，重新获取针对 Parent 的 Diff
+                    let amend_info = get_diff_payload(CommitMode::Amend)?.ok_or(anyhow!("无法获取 Amend 变更"))?;
+                    break (CommitMode::Amend, amend_info);
+                }
+                None => return Ok(()),
+            }
         }
 
         let unadded = extract_supported_unadded_files();
@@ -58,10 +66,11 @@ async fn main() -> Result<()> {
         git_add_all(&unadded)?;
     };
 
-    let info = get_diff_payload(mode)?.ok_or(anyhow!("未发现变更"))?;
+    // 2. AI 生成内容
+    println!("\n{} {}", ROBOT, style("AI 正在分析并生成提交信息...").magenta());
     let msg = ai_generate_commit_streaming(
         &url, &model, &key, 
-        &truncate_diff(&info.diff, &info.stat), 
+        &truncate_diff(&initial_diff.diff, &initial_diff.stat), 
         &get_recent_commits(RECENT_COMMITS_LIMIT)
     ).await?;
 
@@ -70,6 +79,7 @@ async fn main() -> Result<()> {
         println!("\n📋 {}", style("已自动复制到剪贴板。").green().italic());
     }
 
+    // 3. 提交确认
     if confirm("确认提交？", true)? {
         let args = match mode {
             CommitMode::Amend => vec!["commit", "--amend", "-m", &msg],
@@ -77,8 +87,6 @@ async fn main() -> Result<()> {
         };
         if Command::new("git").args(args).status()?.success() {
             println!("\n{} {}", SPARKLES, style("提交成功！工作辛苦了！").bold().green());
-        } else {
-            println!("\n❌ {}", style("Git 提交失败。").bold().red());
         }
     }
     Ok(())
